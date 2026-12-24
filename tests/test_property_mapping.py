@@ -12,6 +12,7 @@ import json
 import os
 import sys
 import types
+from unittest import mock
 
 _ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, _ROOT)
@@ -25,7 +26,7 @@ sys.modules.setdefault("custom_components", _pkg)
 sys.modules["custom_components.dreame_sf25"] = _subpkg
 
 from custom_components.dreame_sf25 import const  # noqa: E402
-from custom_components.dreame_sf25.mqtt_client import DreameMqttClient  # noqa: E402
+from custom_components.dreame_sf25.mqtt_client import DreameMqttClient, push_broker  # noqa: E402
 
 _REVERSE = {(v["siid"], v["piid"]): k for k, v in const.PROPERTY_MAPPING.items()}
 
@@ -69,8 +70,26 @@ def test_mqtt_topic_format():
         lambda x: None,
     )
     assert c._topic == "/status/-100000000/EXAMPLEUID/dreame.fwd.u2527/eu/"
-    assert c._host == "10000.mt.eu.iot.dreame.tech"
+    # bindDomain's own host accepts the subscription but pushes nothing
+    assert c._host == "app.mt.eu.iot.dreame.tech"
     assert c._port == 19973
+
+
+def test_push_broker_only_rewrites_numbered_hosts():
+    assert push_broker("20000.mt.us.iot.dreame.tech:19973") == "app.mt.us.iot.dreame.tech:19973"
+    assert push_broker("app.mt.eu.iot.dreame.tech:19973") == "app.mt.eu.iot.dreame.tech:19973"
+    assert push_broker("broker.example.org:8883") == "broker.example.org:8883"
+
+
+def test_refused_status_subscription_is_logged():
+    c = DreameMqttClient("app.mt.eu.iot.dreame.tech", "u", "t", "1", "m", lambda x: None)
+    c._topic_mid = 1
+    with mock.patch("custom_components.dreame_sf25.mqtt_client._LOGGER.warning") as warning:
+        c._on_subscribe(None, None, 2, (128,))  # optional wildcard: ignored
+        c._on_subscribe(None, None, 1, (0,))
+        warning.assert_not_called()
+        c._on_subscribe(None, None, 1, (128,))
+        warning.assert_called_once()
 
 
 def _replay(messages: list[dict]) -> dict:

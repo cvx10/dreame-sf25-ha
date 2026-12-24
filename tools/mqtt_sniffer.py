@@ -48,6 +48,7 @@ sys.modules["custom_components.dreame_sf25"] = _subpkg
 import paho.mqtt.client as mqtt
 
 from custom_components.dreame_sf25.dreame_cloud import DreameCloudClient, AuthenticationException
+from custom_components.dreame_sf25.mqtt_client import push_broker
 
 
 # Track all (siid, piid) -> set of observed values
@@ -123,7 +124,7 @@ def main() -> None:
     print(f"Device: {device.get('customName')} ({model}, did={did})")
 
     bind_domain = device.get("bindDomain") or "10000.mt.eu.iot.dreame.tech:19973"
-    host, port = bind_domain.split(":")
+    host, port = push_broker(bind_domain).split(":")
     port = int(port)
 
     # Topic the device publishes status to

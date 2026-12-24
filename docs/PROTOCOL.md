@@ -29,16 +29,22 @@ Required headers on all calls:
 POST https://eu.iot.dreame.tech:13267/dreame-user-iot/iotuserbind/device/listV2
 Body: {sharedStatus:1, current:1, size:100, lang:de, timestamp:<ms>}
 ```
-Returns records with `did`, `model`, `bindDomain` (MQTT broker), `masterUid`.
+Returns records with `did`, `model`, `bindDomain` (names the MQTT region, see below), `masterUid`.
 
 ## MQTT (the working data path)
 ```
-broker   : mqtts://<bindDomain>   e.g. 10000.mt.eu.iot.dreame.tech:19973  (TLS, cert not verified)
+broker   : mqtts://app.mt.<region>.iot.dreame.tech:19973  (TLS, cert not verified)
 clientId : p_<random hex>
 username : uid  (from login response; falls back to device masterUid)
 password : access_token
 topic    : /status/{did}/{uid}/{model}/eu/
 ```
+> **Broker change (2026-12-15).** `bindDomain` returns `10000.mt.eu.iot.dreame.tech`.
+> Until 2026-12-15 that host pushed the state. It still accepts the login and the
+> subscription, but publishes nothing, while the app uses `app.mt.eu.iot.dreame.tech`.
+> Same finding in [ioBroker.dreame#209](https://github.com/TA2k/ioBroker.dreame/issues/209)
+> and [dreame-vacuum#1981](https://github.com/Tasshack/dreame-vacuum/issues/1981).
+
 Messages:
 ```json
 {"id":N,"did":-100000000,

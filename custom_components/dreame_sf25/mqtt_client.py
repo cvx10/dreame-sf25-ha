@@ -5,7 +5,8 @@ Instead it pushes `properties_changed` messages over the DreameHome MQTT broker.
 This module connects to that broker and forwards property updates to a callback.
 
 MQTT details (reverse-engineered, confirmed by sniffing):
-  broker   : <bindDomain>, e.g. 10000.mt.eu.iot.dreame.tech:19973 (TLS, no verify)
+  broker   : app.mt.<region>.iot.dreame.tech:19973 (TLS, no verify), derived from
+             bindDomain, see push_broker()
   username : the account uid (from the login response)
   password : the OAuth access_token
   topic    : /status/{did}/{uid}/{model}/eu/
@@ -17,6 +18,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import ssl
 import threading
 from typing import Callable
@@ -27,6 +29,16 @@ _LOGGER = logging.getLogger(__name__)
 
 # Callback receives a list of (siid, piid, value) tuples.
 PropertiesCallback = Callable[[list[tuple[int, int, object]]], None]
+
+
+def push_broker(bind_domain: str) -> str:
+    """Return the broker that actually pushes state for this bindDomain.
+
+    Since 2026-12-15 the host the cloud returns (10000.mt.<region>...) still
+    accepts the connection and the subscription but never publishes anything.
+    The DreameHome app uses app.mt.<region>... instead.
+    """
+    return re.sub(r"^\d+\.mt\.", "app.mt.", bind_domain)
 
 
 class DreameMqttClient:
@@ -42,7 +54,7 @@ class DreameMqttClient:
         on_properties: PropertiesCallback,
         on_connection_change: Callable[[bool], None] | None = None,
     ) -> None:
-        host, _, port = bind_domain.partition(":")
+        host, _, port = push_broker(bind_domain).partition(":")
         self._host = host
         self._port = int(port) if port else 19973
         self._uid = uid
@@ -53,6 +65,7 @@ class DreameMqttClient:
         self._on_connection_change = on_connection_change
 
         self._topic = f"/status/{self._did}/{self._uid}/{self._model}/eu/"
+        self._topic_mid: int | None = None
         self._client: mqtt.Client | None = None
         self._connected = False
         self._lock = threading.Lock()
@@ -89,6 +102,7 @@ class DreameMqttClient:
         client.on_connect = self._on_connect
         client.on_disconnect = self._on_disconnect
         client.on_message = self._on_message
+        client.on_subscribe = self._on_subscribe
 
         self._client = client
         _LOGGER.debug("Connecting to MQTT %s:%s", self._host, self._port)
@@ -108,7 +122,7 @@ class DreameMqttClient:
     def _on_connect(self, client, userdata, flags, rc) -> None:
         if rc == 0:
             self._connected = True
-            client.subscribe(self._topic)
+            _, self._topic_mid = client.subscribe(self._topic)
             # Wildcard catches any additional topics this device may use.
             client.subscribe(f"/status/{self._did}/#")
             _LOGGER.info("MQTT connected, subscribed to %s", self._topic)
@@ -125,6 +139,15 @@ class DreameMqttClient:
         _LOGGER.warning("MQTT disconnected rc=%s — will auto-reconnect", rc)
         if self._on_connection_change:
             self._on_connection_change(False)
+
+    def _on_subscribe(self, client, userdata, mid, granted_qos) -> None:
+        # Without this, a refused subscription looks like a healthy link that
+        # never delivers. The wildcard one is optional, so it is not reported.
+        if mid == self._topic_mid and 128 in granted_qos:
+            _LOGGER.warning(
+                "MQTT broker refused the status subscription: no update will "
+                "arrive until the integration is reloaded"
+            )
 
     def _on_message(self, client, userdata, msg) -> None:
         try:

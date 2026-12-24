@@ -4,6 +4,19 @@ All notable changes to this project are documented here.
 Format based on [Keep a Changelog](https://keepachangelog.com/);
 this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.7.2] — 2026-12-24
+
+### Fixed
+- **No state update since 2026-12-15.** Dreame moved its push traffic to
+  `app.mt.<region>.iot.dreame.tech`. The broker named by `bindDomain`
+  (`10000.mt.<region>...`) still accepts the login and the subscription but
+  publishes nothing, so every entity silently kept its last value. The client
+  now connects to the `app.mt` host of the same region.
+
+### Added
+- A warning is logged when the broker refuses the status subscription. This was
+  silent before.
+
 ## [0.7.1] — 2026-08-27
 
 ### Fixed

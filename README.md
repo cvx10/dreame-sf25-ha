@@ -17,7 +17,7 @@ This integration therefore:
 
 1. Logs in to the **DreameHome** cloud (`eu.iot.dreame.tech`) with your app
    credentials to obtain a `uid` + `access_token`.
-2. Connects to the device's MQTT broker (`<bindDomain>`, TLS).
+2. Connects to the region's MQTT broker (`app.mt.<region>.iot.dreame.tech`, TLS).
 3. Subscribes to `/status/{did}/{uid}/{model}/eu/` and updates entities whenever
    a `properties_changed` message arrives.
 
