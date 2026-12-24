@@ -4,6 +4,22 @@ All notable changes to this project are documented here.
 Format based on [Keep a Changelog](https://keepachangelog.com/);
 this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.7.3] — 2026-12-24
+
+### Fixed
+- **A refused subscription is retried.** The new broker sometimes refuses the
+  status subscription on the first connection (seen right after a Home Assistant
+  restart) and accepts it on a later one. The client now drops the link and
+  reconnects after 30 s until it is accepted. Entities read `unavailable`
+  meanwhile, instead of a stale value.
+- **The state is read when the link comes up.** The device only pushes what
+  changes, and the run state, status and mode change at transitions only. A cycle
+  started while the link was down therefore stayed `stopped` until its end, with
+  temperature and time remaining updating normally. Every property is now read
+  once over HTTP on each connection. This needs the composter to be powered.
+- Two updates arriving at the same moment could drop each other's
+  values. They are now merged on the event loop.
+
 ## [0.7.2] — 2026-12-24
 
 ### Fixed

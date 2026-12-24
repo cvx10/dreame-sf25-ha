@@ -7,7 +7,8 @@ Reverse-engineering notes for the Dreame SF25 WiFi food composter.
 - App: **DreameHome** (NOT Mi Home — Mi Home login returns code 70016)
 - WiFi chipset OUI: Shanghai XinMiaoLink Technology
 - Local network: **all TCP/UDP ports closed**, no local API. Cloud-only.
-- HTTP MIoT `get_properties` relay → **error 80001** (device doesn't answer it)
+- HTTP MIoT `get_properties` relay: works while the device is powered and awake,
+  16 properties at most per request. **Error 80001** in every other case.
 - Real-time state is delivered via **MQTT push**.
 
 ## DreameHome cloud auth

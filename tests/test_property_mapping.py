@@ -8,9 +8,13 @@ Run:  .venv/bin/python3 -m pytest tests/ -v
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import os
+import queue
+import socket
 import sys
+import threading
 import types
 from unittest import mock
 
@@ -81,15 +85,97 @@ def test_push_broker_only_rewrites_numbered_hosts():
     assert push_broker("broker.example.org:8883") == "broker.example.org:8883"
 
 
-def test_refused_status_subscription_is_logged():
-    c = DreameMqttClient("app.mt.eu.iot.dreame.tech", "u", "t", "1", "m", lambda x: None)
-    c._topic_mid = 1
-    with mock.patch("custom_components.dreame_sf25.mqtt_client._LOGGER.warning") as warning:
-        c._on_subscribe(None, None, 2, (128,))  # optional wildcard: ignored
-        c._on_subscribe(None, None, 1, (0,))
-        warning.assert_not_called()
-        c._on_subscribe(None, None, 1, (128,))
-        warning.assert_called_once()
+def test_refused_subscription_reconnects_until_accepted():
+    """A fake broker refuses the first subscription, accepts the second, then pushes."""
+    server = socket.create_server(("127.0.0.1", 0))
+    push = json.dumps(
+        {"data": {"method": "properties_changed", "params": [{"siid": 2, "piid": 10, "value": 1}]}}
+    ).encode()
+
+    def broker():
+        for granted in (0x80, 0x00):
+            conn, _ = server.accept()
+            conn.recv(1024)  # CONNECT
+            conn.sendall(b"\x20\x02\x00\x00")
+            subscribe = conn.recv(1024)
+            conn.sendall(b"\x90\x03" + subscribe[2:4] + bytes([granted]))
+            if granted == 0:
+                body = b"\x00\x01t" + push
+                conn.sendall(b"\x30" + bytes([len(body)]) + body)
+
+    threading.Thread(target=broker, daemon=True).start()
+    updates: queue.Queue = queue.Queue()
+    links: list[bool] = []
+    client = DreameMqttClient(
+        f"127.0.0.1:{server.getsockname()[1]}", "u", "t", "1", "m", updates.put, links.append
+    )
+    paho = "custom_components.dreame_sf25.mqtt_client.mqtt.Client."
+    with (
+        mock.patch(paho + "tls_set"),
+        mock.patch(paho + "tls_insecure_set"),
+        mock.patch(paho + "reconnect_delay_set"),  # keep paho's 1 s default
+    ):
+        client.start()
+        try:
+            assert updates.get(timeout=5) == [(2, 10, 1)]
+        finally:
+            client.stop()
+            server.close()
+    assert links[:2] == [False, True]  # up only once the subscription is accepted
+
+
+def test_state_is_read_when_the_link_comes_up():
+    """The run state is only pushed at transitions, so a connection must read it."""
+    core = types.ModuleType("homeassistant.core")
+    core.HomeAssistant = object
+    core.callback = lambda func: func
+    update_coordinator = types.ModuleType("homeassistant.helpers.update_coordinator")
+
+    class DataUpdateCoordinator:
+        def __class_getitem__(cls, _):
+            return cls
+
+        def __init__(self, hass, logger, *, name, update_interval):
+            self.hass, self.name = hass, name
+
+        def async_set_updated_data(self, data):
+            self.data = data
+
+        def async_update_listeners(self):
+            pass
+
+    update_coordinator.DataUpdateCoordinator = DataUpdateCoordinator
+    stubs = {
+        "homeassistant": types.ModuleType("homeassistant"),
+        "homeassistant.core": core,
+        "homeassistant.helpers": types.ModuleType("homeassistant.helpers"),
+        "homeassistant.helpers.update_coordinator": update_coordinator,
+    }
+    with mock.patch.dict(sys.modules, stubs):
+        from custom_components.dreame_sf25.coordinator import DreameSF25Coordinator
+
+    async def run_in_executor(func, *args):
+        return func(*args)
+
+    hass = mock.Mock(async_add_executor_job=run_in_executor)
+    hass.loop.call_soon_threadsafe = lambda func, *args: func(*args)
+    hass.async_create_background_task = lambda coro, name: asyncio.run(coro)
+    cloud = mock.Mock()
+    cloud.get_properties.return_value = [
+        {"siid": 2, "piid": 10, "value": 1, "code": 0},
+        {"siid": 6, "piid": 11, "code": -1},  # not answered: keep it absent
+    ]
+    coordinator = DreameSF25Coordinator(hass, cloud, {"did": 1})
+    coordinator._handle_properties([(3, 3, 134)])
+
+    coordinator._handle_connection_change(True)
+    assert coordinator.data == {"temperature": 134, "run_flag": 1}
+
+    # A failed read must not break the push path
+    coordinator._handle_connection_change(False)
+    cloud.get_properties.side_effect = RuntimeError("cloud down")
+    coordinator._handle_connection_change(True)
+    assert coordinator.data == {"temperature": 134, "run_flag": 1}
 
 
 def _replay(messages: list[dict]) -> dict:

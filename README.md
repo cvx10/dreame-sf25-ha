@@ -9,9 +9,10 @@ composter / dryer (`dreame.fwd.u2527`).
 ## How it works
 
 The SF25 is a **cloud-only** device — it exposes no local API (all local TCP/UDP
-ports are closed). It does **not** respond to the usual Xiaomi/MIoT HTTP property
-reads (they return error `80001`). Instead it **pushes state changes in real time
-over MQTT** to the DreameHome cloud broker.
+ports are closed). It **pushes state changes in real time over MQTT** to the
+DreameHome cloud broker. It also answers HTTP property reads through the cloud
+while it is powered and awake (16 properties at most per request, error `80001`
+otherwise).
 
 This integration therefore:
 
@@ -20,6 +21,8 @@ This integration therefore:
 2. Connects to the region's MQTT broker (`app.mt.<region>.iot.dreame.tech`, TLS).
 3. Subscribes to `/status/{did}/{uid}/{model}/eu/` and updates entities whenever
    a `properties_changed` message arrives.
+4. Reads every property once over HTTP each time that link comes up, since the
+   device only pushes what changes.
 
 `iot_class`: `cloud_push`.
 

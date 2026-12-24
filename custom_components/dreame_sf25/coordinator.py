@@ -1,10 +1,12 @@
 """Push-based coordinator for the Dreame SF25.
 
-The SF25 only communicates via MQTT push (no working HTTP property read).
-This coordinator:
+The SF25 pushes its state over MQTT, but only what changes: the run state, for
+instance, is sent at transitions only. This coordinator:
   1. Logs in to DreameHome (to obtain uid + access_token)
   2. Opens an MQTT connection to the device's broker
-  3. Updates HA entities whenever a `properties_changed` message arrives
+  3. Reads every property once over HTTP each time that link comes up, so a
+     transition missed while it was down does not leave a wrong state
+  4. Updates HA entities whenever a `properties_changed` message arrives
 
 It subclasses DataUpdateCoordinator with no polling interval; updates are pushed
 via async_set_updated_data() from the MQTT callback thread.
@@ -99,23 +101,36 @@ class DreameSF25Coordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def _handle_properties(self, updates: list[tuple[int, int, Any]]) -> None:
         """Apply incoming property updates and notify HA (thread-safe)."""
-        new_data = dict(self.data or {})
-        changed = False
+        changes: dict[str, Any] = {}
         for siid, piid, value in updates:
             key = _REVERSE_MAPPING.get((siid, piid))
             if key:
-                new_data[key] = value
-                changed = True
+                changes[key] = value
             else:
                 _LOGGER.debug("Unmapped property siid=%s piid=%s value=%r", siid, piid, value)
 
-        if changed:
+        if changes:
             # Bounce onto the event loop thread.
-            self.hass.loop.call_soon_threadsafe(self._async_apply_data, new_data)
+            self.hass.loop.call_soon_threadsafe(self._async_apply_data, changes)
 
     @callback
-    def _async_apply_data(self, new_data: dict[str, Any]) -> None:
-        self.async_set_updated_data(new_data)
+    def _async_apply_data(self, changes: dict[str, Any]) -> None:
+        # Merge here, on the loop, so that two updates in flight cannot drop
+        # each other's values.
+        self.async_set_updated_data({**self.data, **changes})
+
+    async def _async_read_state(self) -> None:
+        """Read every property once. Needs the device to be powered and awake."""
+        try:
+            result = await self.hass.async_add_executor_job(
+                self._client.get_properties, self._did, list(PROPERTY_MAPPING.values())
+            )
+        except Exception as ex:  # noqa: BLE001 - pushes still work without it
+            _LOGGER.warning("Could not read the initial state: %s", ex)
+            return
+        self._handle_properties(
+            [(p["siid"], p["piid"], p["value"]) for p in result if p.get("code") == 0]
+        )
 
     def _handle_connection_change(self, connected: bool) -> None:
         """Track MQTT link state (called from the paho network thread)."""
@@ -130,6 +145,10 @@ class DreameSF25Coordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.mqtt_connected = connected
         # Re-evaluate entity availability without mutating self.data.
         self.async_update_listeners()
+        if connected:
+            self.hass.async_create_background_task(
+                self._async_read_state(), f"{self.name}_read_state"
+            )
 
     # ------------------------------------------------------------------
     # Control (best-effort, via DreameHome HTTP relay)

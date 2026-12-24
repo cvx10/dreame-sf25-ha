@@ -19,6 +19,7 @@ import json
 import logging
 import os
 import re
+import socket
 import ssl
 import threading
 from typing import Callable
@@ -97,7 +98,8 @@ class DreameMqttClient:
         client.username_pw_set(username=self._uid, password=self._token)
         client.tls_set(cert_reqs=ssl.CERT_NONE)
         client.tls_insecure_set(True)
-        client.reconnect_delay_set(min_delay=5, max_delay=120)
+        # 30 s: this is also the retry pace when the broker refuses us.
+        client.reconnect_delay_set(min_delay=30, max_delay=120)
 
         client.on_connect = self._on_connect
         client.on_disconnect = self._on_disconnect
@@ -121,13 +123,12 @@ class DreameMqttClient:
 
     def _on_connect(self, client, userdata, flags, rc) -> None:
         if rc == 0:
-            self._connected = True
+            # The link only counts as up once the subscription is accepted, see
+            # _on_subscribe().
             _, self._topic_mid = client.subscribe(self._topic)
             # Wildcard catches any additional topics this device may use.
             client.subscribe(f"/status/{self._did}/#")
-            _LOGGER.info("MQTT connected, subscribed to %s", self._topic)
-            if self._on_connection_change:
-                self._on_connection_change(True)
+            _LOGGER.info("MQTT connected, subscribing to %s", self._topic)
         else:
             self._connected = False
             _LOGGER.warning(
@@ -141,13 +142,20 @@ class DreameMqttClient:
             self._on_connection_change(False)
 
     def _on_subscribe(self, client, userdata, mid, granted_qos) -> None:
-        # Without this, a refused subscription looks like a healthy link that
-        # never delivers. The wildcard one is optional, so it is not reported.
-        if mid == self._topic_mid and 128 in granted_qos:
-            _LOGGER.warning(
-                "MQTT broker refused the status subscription: no update will "
-                "arrive until the integration is reloaded"
-            )
+        # The broker sometimes refuses the first subscription, then accepts it
+        # on a later connection. Left alone, that is a healthy-looking link that
+        # never delivers. The wildcard one is optional, so its refusal is ignored.
+        if mid != self._topic_mid:
+            return
+        if 128 in granted_qos:
+            _LOGGER.warning("MQTT broker refused the status subscription, reconnecting")
+            # Drop the link instead of calling disconnect(), which would stop
+            # paho's automatic reconnection.
+            client.socket().shutdown(socket.SHUT_RDWR)
+            return
+        self._connected = True
+        if self._on_connection_change:
+            self._on_connection_change(True)
 
     def _on_message(self, client, userdata, msg) -> None:
         try:

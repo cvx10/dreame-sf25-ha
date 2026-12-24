@@ -176,8 +176,8 @@ async def async_setup_entry(
 class _BaseSF25Sensor(CoordinatorEntity[DreameSF25Coordinator], RestoreSensor):
     """Base sensor that restores its last value across restarts.
 
-    The SF25 only pushes state (no polled read), so after a restart the
-    coordinator has no data until the device next pushes. RestoreSensor lets us
+    After a restart the coordinator has no data until the first read answers, and
+    that read fails while the device is off or asleep. RestoreSensor lets us
     show the last known value in the meantime instead of 'unknown'. As soon as
     the relevant property is pushed, the live value takes over.
     """
