@@ -106,6 +106,9 @@ class DreameSF25BinarySensor(
     def is_on(self) -> bool | None:
         data = self.coordinator.data or {}
         key = self.entity_description.key
+        # Some units never report 6/11, but all raise 2/2 while the lid is open.
+        if key == PROP_LID and data.get(key) is None:
+            key = PROP_LID_ALERT
         if key not in data:
             # Not pushed since startup → show last known state.
             return self._restored_is_on

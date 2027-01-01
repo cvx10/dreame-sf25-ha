@@ -17,6 +17,7 @@ import socket
 import sys
 import threading
 import types
+from dataclasses import dataclass
 from unittest import mock
 
 import requests
@@ -155,10 +156,32 @@ class _DataUpdateCoordinator:
         pass
 
 
+class _CoordinatorEntity:
+    def __class_getitem__(cls, _):
+        return cls
+
+    def __init__(self, coordinator):
+        self.coordinator = coordinator
+
+
+@dataclass(frozen=True, kw_only=True)
+class _EntityDescription:
+    key: str
+    name: str
+    icon: str
+    device_class: object
+
+
 def _ha_stubs():
     """Stand-ins for the parts of Home Assistant the integration imports."""
     contents = {
         "homeassistant": {},
+        "homeassistant.components": {},
+        "homeassistant.components.binary_sensor": {
+            "BinarySensorDeviceClass": mock.Mock(),
+            "BinarySensorEntity": type("BinarySensorEntity", (), {}),
+            "BinarySensorEntityDescription": _EntityDescription,
+        },
         "homeassistant.config_entries": {"ConfigEntry": object},
         "homeassistant.const": {"Platform": mock.Mock()},
         "homeassistant.core": {"HomeAssistant": object, "callback": lambda func: func},
@@ -167,8 +190,13 @@ def _ha_stubs():
             "ConfigEntryNotReady": _ConfigEntryNotReady,
         },
         "homeassistant.helpers": {"device_registry": mock.Mock()},
+        "homeassistant.helpers.entity_platform": {"AddEntitiesCallback": object},
+        "homeassistant.helpers.restore_state": {
+            "RestoreEntity": type("RestoreEntity", (), {}),
+        },
         "homeassistant.helpers.update_coordinator": {
-            "DataUpdateCoordinator": _DataUpdateCoordinator
+            "CoordinatorEntity": _CoordinatorEntity,
+            "DataUpdateCoordinator": _DataUpdateCoordinator,
         },
     }
     stubs = {}
@@ -435,6 +463,26 @@ def test_lid_open_close_cycle():
     ]}}}]
     assert _replay(opened) == {"lid": 1, "lid_alert": 1}
     assert _replay(closed) == {"lid": 0, "lid_alert": 0}
+
+
+def test_lid_sensor_without_6_11():
+    """Some units never report 6/11, only the 2/2 alert."""
+    with _ha_stubs():
+        from custom_components.dreame_sf25 import binary_sensor
+    lid = binary_sensor.DreameSF25BinarySensor(
+        mock.Mock(), binary_sensor.BINARY_DESCRIPTIONS[0], "entry"
+    )
+
+    def is_on(**data):
+        lid.coordinator.data = data
+        return lid.is_on
+
+    assert is_on() is None
+    assert is_on(lid_alert=1) is True
+    assert is_on(lid_alert=0) is False
+    assert is_on(lid=None, lid_alert=1) is True
+    # 6/11 wins when the unit does report it
+    assert is_on(lid=0, lid_alert=1) is False
 
 
 def test_pause_freezes_time():

@@ -41,7 +41,7 @@ This integration therefore:
 | Humidity | sensor (%) | 3/2 | chamber humidity — ~57 idle, spikes ~71 at start, dries to ~34 |
 | Temperature | sensor (°C) | 3/3 | chamber temperature — ~30 idle, plateaus ~143 while drying |
 | Cycle Progress | sensor (%) | derived | from time remaining vs the per-mode cycle length |
-| Lid | binary_sensor (opening) | 6/11 | open / closed |
+| Lid | binary_sensor (opening) | 6/11, else 2/2 | open / closed |
 | Lid Alert | binary_sensor (problem) | 2/2 | lid-open warning |
 
 > Property map confirmed by MQTT sniffing on a real SF25. See

@@ -4,6 +4,13 @@ All notable changes to this project are documented here.
 Format based on [Keep a Changelog](https://keepachangelog.com/);
 this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.7.5] — 2027-01-01
+
+### Fixed
+- **The Lid sensor works on units that never report `6/11`.** It stayed
+  `unknown` on a replacement unit, which only raises the lid alert (`2/2`) when
+  the lid opens. The sensor now reads that alert when `6/11` is missing.
+
 ## [0.7.4] — 2027-01-01
 
 ### Fixed

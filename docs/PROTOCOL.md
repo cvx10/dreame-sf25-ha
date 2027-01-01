@@ -83,7 +83,7 @@ drying cycle (2026-05-31) and a self-cleaning cycle (2026-06-01).
 | 3/2  | **Chamber humidity (%)** | full-cycle capture 2026-07-10: ~57 at rest (indoor RH), spikes ~71 as the wet load heats, declines to ~34 as it dries, drifts back up (45–48) after the cycle. Streams every ~5–15 s while the device is active. |
 | 3/3  | **Chamber temperature (°C)** | same capture: ~30 idle (ambient), ramps to ~141 within 10 min of a drying start, plateaus 142–143 for the whole drying phase, falls to ~37 by the end of cooling. |
 | 3/14 | **Cumulative heater energy (Wh)** — NOT temperature | resets to 0 at cycle start; ramps ~7→3/min during heat-up, then ~1/min; climbs monotonically (saw 525 after ~5 h of drying); stays 0 during cleaning (no heater) |
-| 6/11 | Lid/cover | 1=open, 0=closed |
+| 6/11 | Lid/cover | 1=open, 0=closed. Not reported by every unit: a replacement unit watched from 2026-12-23 to 2027-01-01 never gave a value, while 2/2 followed the lid. |
 | 1/65 | unknown | seen `3` on 2026-06-07; on 2026-07-10 re-pushed every ~15 min during a cycle, drifting `21 → 20` mid-cycle — so NOT a monotonic cycle counter. Slowly-varying scalar (consumable/filter life? internal estimate?); meaning unresolved. |
 | 4/4  | unknown — cooling-related | pushed once at cooling start (2026-07-09): `90`. Matches the observed ~99-min cooling duration → plausibly the planned cooling minutes. |
 | 4/5  | unknown — cooling-related | pushed once at cooling start (2026-07-09): `161`. Meaning unresolved. |
