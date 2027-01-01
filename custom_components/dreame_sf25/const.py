@@ -11,6 +11,8 @@ CONF_USERNAME: Final = "username"
 CONF_PASSWORD: Final = "password"
 CONF_COUNTRY: Final = "country"
 CONF_DEVICE_ID: Final = "device_id"
+# Last device record read from the cloud, used when the device list is down.
+CONF_DEVICE_RECORD: Final = "device_record"
 
 # Full cycle duration for the drying mode (minutes), used to derive a progress %.
 FULL_CYCLE_MINUTES: Final = 360

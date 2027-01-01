@@ -27,7 +27,7 @@ _subpkg.__package__ = "custom_components.dreame_sf25"
 sys.modules.setdefault("custom_components", _pkg)
 sys.modules["custom_components.dreame_sf25"] = _subpkg
 
-from custom_components.dreame_sf25.dreame_cloud import DreameCloudClient, AuthenticationException
+from custom_components.dreame_sf25.dreame_cloud import DreameCloudClient, DreameCloudException
 
 
 def main() -> None:
@@ -45,14 +45,18 @@ def main() -> None:
 
     try:
         client.login()
-    except AuthenticationException as ex:
+    except DreameCloudException as ex:
         print(f"Login failed: {ex}")
         sys.exit(1)
 
     print("Login successful!\n")
 
     print("Fetching device list…")
-    devices = client.get_devices()
+    try:
+        devices = client.get_devices()
+    except DreameCloudException as ex:
+        print(ex)
+        sys.exit(1)
 
     if not devices:
         print("No devices found.")

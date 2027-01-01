@@ -4,6 +4,28 @@ All notable changes to this project are documented here.
 Format based on [Keep a Changelog](https://keepachangelog.com/);
 this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.7.4] — 2027-01-01
+
+### Fixed
+- **A cloud outage at login is no longer reported as a wrong password.** Any
+  login failure, a timeout included, was read as refused credentials, which Home
+  Assistant does not retry: the integration stayed down until a manual reload.
+  Only an explicit refusal by DreameHome counts as one now. Timeouts, connection
+  errors, 5xx and unreadable answers are retried automatically.
+- **A failed device list is no longer reported as "device not found".** The
+  setup error now gives the real cause, and the config flow shows "could not
+  connect" instead of "no devices found".
+- **The MQTT token is renewed when the broker refuses it** (`rc=4` or `rc=5`).
+  The client kept reconnecting with the token from setup, so once that token was
+  refused the link stayed down until a restart. If DreameHome refuses the
+  credentials during a renewal, the integration stops trying, because 5 refused
+  logins lock the account for 15 minutes.
+
+### Added
+- The device record is saved in the config entry after each successful setup, and
+  used when the device list cannot be read. Setup then only needs the login and
+  the MQTT broker. The first setup after this update still needs the list once.
+
 ## [0.7.3] — 2026-12-24
 
 ### Fixed

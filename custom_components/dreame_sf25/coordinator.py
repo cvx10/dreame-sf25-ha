@@ -7,12 +7,14 @@ instance, is sent at transitions only. This coordinator:
   3. Reads every property once over HTTP each time that link comes up, so a
      transition missed while it was down does not leave a wrong state
   4. Updates HA entities whenever a `properties_changed` message arrives
+  5. Renews the access token when the broker refuses it
 
 It subclasses DataUpdateCoordinator with no polling interval; updates are pushed
 via async_set_updated_data() from the MQTT callback thread.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from typing import Any
@@ -21,7 +23,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 from .const import DOMAIN, PROPERTY_MAPPING
-from .dreame_cloud import DreameCloudClient
+from .dreame_cloud import AuthenticationException, DreameCloudClient
 from .mqtt_client import DreameMqttClient
 
 _LOGGER = logging.getLogger(__name__)
@@ -60,6 +62,7 @@ class DreameSF25Coordinator(DataUpdateCoordinator[dict[str, Any]]):
         # place the full version string exists.
         self.firmware_version = device.get("ver")
         self._mqtt: DreameMqttClient | None = None
+        self._token_renewal: asyncio.Task | None = None
         # Whether the MQTT link is currently up. Entities expose this as their
         # availability: while the link is down we genuinely don't know the
         # device state, so entities should read 'unavailable' rather than show
@@ -85,6 +88,7 @@ class DreameSF25Coordinator(DataUpdateCoordinator[dict[str, Any]]):
             model=self.model_id,
             on_properties=self._handle_properties,
             on_connection_change=self._handle_connection_change,
+            on_token_refused=self._handle_token_refused,
         )
         await self.hass.async_add_executor_job(self._mqtt.start)
         _LOGGER.info("SF25 MQTT coordinator started for %s", self.device_name)
@@ -149,6 +153,34 @@ class DreameSF25Coordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.hass.async_create_background_task(
                 self._async_read_state(), f"{self.name}_read_state"
             )
+
+    def _handle_token_refused(self) -> None:
+        """Renew the token the broker refused (called from the paho network thread)."""
+        self.hass.loop.call_soon_threadsafe(self._async_start_token_renewal)
+
+    @callback
+    def _async_start_token_renewal(self) -> None:
+        # paho keeps retrying, and being refused, while a slow renewal runs.
+        if self._token_renewal and not self._token_renewal.done():
+            return
+        self._token_renewal = self.hass.async_create_background_task(
+            self._async_renew_token(), f"{self.name}_renew_token"
+        )
+
+    async def _async_renew_token(self) -> None:
+        try:
+            await self.hass.async_add_executor_job(self._client.refresh_token)
+        except AuthenticationException:
+            # The password changed. Trying again on every refusal would lock the
+            # account, so reload: setup then stops on ConfigEntryAuthFailed.
+            self.hass.config_entries.async_schedule_reload(self.config_entry.entry_id)
+            return
+        except Exception as ex:  # noqa: BLE001 - the next refusal tries again
+            _LOGGER.warning("Could not renew the access token: %s", ex)
+            return
+        if self._mqtt:
+            self._mqtt.update_token(self._client.access_token)
+            _LOGGER.info("Access token renewed, MQTT reconnects with it")
 
     # ------------------------------------------------------------------
     # Control (best-effort, via DreameHome HTTP relay)

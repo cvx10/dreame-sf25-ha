@@ -21,6 +21,19 @@ Body (form): grant_type=password, scope=all, platform=IOS, type=account,
 ```
 Response includes `access_token`, `refresh_token`, `expires_in`, `uid`.
 
+A refusal carries an `error` field. Codes reported by users of other clients
+([dreame-vacuum#901](https://github.com/Tasshack/dreame-vacuum/issues/901),
+[dreame-mower#179](https://github.com/antondaubert/dreame-mower/issues/179)), not
+reproduced here:
+
+| HTTP | `error` | Meaning |
+|------|---------|---------|
+| 401 | `limit_attempts_unauthorized` | wrong password; `remains` = attempts left out of 5, then the account is locked for about 15 min |
+| 400 | `invalid_user` | unknown account on this region's server |
+
+The MQTT broker refuses an access token it no longer accepts with `rc=4`. Get a
+new one with `grant_type=refresh_token&refresh_token=<token>` on the same URL.
+
 Required headers on all calls:
 `dreame-meta: cv=i_829`, `tenant-id: 000000`,
 `dreame-rlc: 7787607c258cdd79141ec1866eb5476c` (AES-128-ECB of `eu|en|DE`, key `EETjszu*XI5znHsI`).

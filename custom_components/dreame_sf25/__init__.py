@@ -12,6 +12,7 @@ from homeassistant.helpers import device_registry as dr
 from .const import (
     CONF_COUNTRY,
     CONF_DEVICE_ID,
+    CONF_DEVICE_RECORD,
     CONF_PASSWORD,
     CONF_USERNAME,
     DOMAIN,
@@ -47,17 +48,26 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     try:
         devices = await hass.async_add_executor_job(client.get_devices)
     except Exception as ex:
-        raise ConfigEntryNotReady(f"Failed to fetch device list: {ex}") from ex
-
-    device = next((d for d in devices if str(d.get("did")) == str(device_id)), None)
-    if device is None:
-        # Typical after a warranty replacement: the new unit has a different
-        # did. Reconfigure the entry (Settings > Devices & services > Dreame
-        # SF25 > Reconfigure) to point it at the device now on the account.
-        raise ConfigEntryNotReady(
-            f"Device {device_id} not found on account "
-            f"({len(devices)} device(s) available). If the composter was "
-            f"replaced, reconfigure this entry to select the new one."
+        # The list can be down while login and MQTT work (2027-01-01). The record
+        # hardly ever changes, so the saved one is enough to run.
+        device = entry.data.get(CONF_DEVICE_RECORD, {})
+        # After a reconfigure, the saved record is still the previous device's.
+        if str(device.get("did")) != str(device_id):
+            raise ConfigEntryNotReady(f"Failed to fetch device list: {ex}") from ex
+        _LOGGER.warning("Using the saved device record, the cloud list failed: %s", ex)
+    else:
+        device = next((d for d in devices if str(d.get("did")) == str(device_id)), None)
+        if device is None:
+            # Typical after a warranty replacement: the new unit has a different
+            # did. Reconfigure the entry (Settings > Devices & services > Dreame
+            # SF25 > Reconfigure) to point it at the device now on the account.
+            raise ConfigEntryNotReady(
+                f"Device {device_id} not found on account "
+                f"({len(devices)} device(s) available). If the composter was "
+                f"replaced, reconfigure this entry to select the new one."
+            )
+        hass.config_entries.async_update_entry(
+            entry, data={**entry.data, CONF_DEVICE_RECORD: device}
         )
 
     coordinator = DreameSF25Coordinator(hass=hass, client=client, device=device)

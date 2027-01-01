@@ -44,6 +44,16 @@ _RLC_HEADER = "7787607c258cdd79141ec1866eb5476c"
 # device, which makes an oversized request look exactly like a sleeping one.
 _MAX_PROPERTIES_PER_REQUEST = 16
 
+# `error` values of the login answer that mean the account itself was refused.
+# A wrong password is HTTP 401 limit_attempts_unauthorized, an unknown account is
+# HTTP 400 invalid_user. Anything else is a cloud problem and worth a retry.
+_CREDENTIAL_ERRORS = {
+    "exceed_max_attempts",
+    "invalid_grant",
+    "invalid_user",
+    "limit_attempts_unauthorized",
+}
+
 
 def _hash_password(password: str) -> str:
     """MD5 hash of password + salt, as required by DreameHome auth."""
@@ -72,7 +82,10 @@ class DreameCloudException(Exception):
 
 
 class AuthenticationException(DreameCloudException):
-    """Raised on login failure."""
+    """Raised when DreameHome refuses the credentials.
+
+    Do not retry on this one: 5 refused logins lock the account for 15 minutes.
+    """
 
 
 class DreameCloudClient:
@@ -122,19 +135,21 @@ class DreameCloudClient:
                 },
                 timeout=30,
             )
-            resp.raise_for_status()
+            # A refusal is a 4xx whose JSON body says why, so let those through.
+            if resp.status_code >= 500:
+                resp.raise_for_status()
             data = resp.json()
             _LOGGER.debug("DreameHome login response: %s", data)
-        except requests.HTTPError as ex:
-            _LOGGER.error("DreameHome login HTTP error %s: %s", ex.response.status_code, ex.response.text)
-            raise AuthenticationException(f"HTTP {ex.response.status_code}") from ex
-        except Exception as ex:
-            _LOGGER.error("DreameHome login failed: %s", ex)
-            raise AuthenticationException(str(ex)) from ex
+        except requests.RequestException as ex:
+            raise DreameCloudException(f"Login request failed: {ex}") from ex
 
+        if data.get("error") in _CREDENTIAL_ERRORS:
+            _LOGGER.error("DreameHome refused the credentials: %s", data)
+            raise AuthenticationException(str(data))
         if "access_token" not in data:
-            _LOGGER.error("DreameHome login: no access_token. Response: %s", data)
-            raise AuthenticationException(f"No access_token in response: {data}")
+            raise DreameCloudException(
+                f"No access_token in login response (HTTP {resp.status_code}): {data}"
+            )
 
         self._access_token = data["access_token"]
         self._refresh_token = data.get("refresh_token")
@@ -200,7 +215,10 @@ class DreameCloudClient:
     # ------------------------------------------------------------------
 
     def get_devices(self) -> list[dict]:
-        """Return all devices on the DreameHome account."""
+        """Return all devices on the DreameHome account.
+
+        Raises DreameCloudException if the list could not be read.
+        """
         self._ensure_token()
         try:
             resp = self._session.post(
@@ -218,13 +236,11 @@ class DreameCloudClient:
             resp.raise_for_status()
             data = resp.json()
             _LOGGER.debug("Device list: %s", data)
-        except Exception as ex:
-            _LOGGER.error("Failed to get device list: %s", ex)
-            return []
+        except requests.RequestException as ex:
+            raise DreameCloudException(f"Device list request failed: {ex}") from ex
 
         if data.get("code") != 0:
-            _LOGGER.error("Device list error: %s", data)
-            return []
+            raise DreameCloudException(f"Device list refused: {data}")
 
         return data.get("data", {}).get("page", {}).get("records", [])
 

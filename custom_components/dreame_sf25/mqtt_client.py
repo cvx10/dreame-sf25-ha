@@ -54,6 +54,7 @@ class DreameMqttClient:
         model: str,
         on_properties: PropertiesCallback,
         on_connection_change: Callable[[bool], None] | None = None,
+        on_token_refused: Callable[[], None] | None = None,
     ) -> None:
         host, _, port = push_broker(bind_domain).partition(":")
         self._host = host
@@ -64,6 +65,7 @@ class DreameMqttClient:
         self._model = model
         self._on_properties = on_properties
         self._on_connection_change = on_connection_change
+        self._on_token_refused = on_token_refused
 
         self._topic = f"/status/{self._did}/{self._uid}/{self._model}/eu/"
         self._topic_mid: int | None = None
@@ -76,7 +78,7 @@ class DreameMqttClient:
         return self._connected
 
     def update_token(self, access_token: str) -> None:
-        """Update the access token (call after a token refresh) and reconnect."""
+        """Set the access token that paho sends on its next connection attempt."""
         self._token = access_token
         if self._client:
             self._client.username_pw_set(username=self._uid, password=self._token)
@@ -134,6 +136,8 @@ class DreameMqttClient:
             _LOGGER.warning(
                 "MQTT connect failed rc=%s (4=bad credentials, 5=not authorized)", rc
             )
+            if rc in (4, 5) and self._on_token_refused:
+                self._on_token_refused()
 
     def _on_disconnect(self, client, userdata, rc) -> None:
         self._connected = False

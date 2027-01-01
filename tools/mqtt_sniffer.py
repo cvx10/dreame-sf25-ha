@@ -47,7 +47,7 @@ sys.modules["custom_components.dreame_sf25"] = _subpkg
 
 import paho.mqtt.client as mqtt
 
-from custom_components.dreame_sf25.dreame_cloud import DreameCloudClient, AuthenticationException
+from custom_components.dreame_sf25.dreame_cloud import DreameCloudClient, DreameCloudException
 from custom_components.dreame_sf25.mqtt_client import push_broker
 
 
@@ -88,7 +88,7 @@ def main() -> None:
     client = DreameCloudClient(username, password, country)
     try:
         client.login()
-    except AuthenticationException as ex:
+    except DreameCloudException as ex:
         print(f"Login failed: {ex}")
         sys.exit(1)
 
@@ -107,7 +107,11 @@ def main() -> None:
         with open(devices_file) as f:
             devices = json.load(f)
     else:
-        devices = client.get_devices()
+        try:
+            devices = client.get_devices()
+        except DreameCloudException as ex:
+            print(ex)
+            sys.exit(1)
 
     if not devices:
         print("No devices found.")
